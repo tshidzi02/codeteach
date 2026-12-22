@@ -239,6 +239,10 @@ select:focus{border-color:var(--accent);}
 </style>
 </head>
 <body>
+<div id="demo-banner" style="display:none;padding:10px 16px;background:#5eead4;color:#0b1020;font:600 13px system-ui,sans-serif;text-align:center">
+  Recruiter demo: AI is unlocked, no API key needed. Click <b>Load example</b>, then <b>&#9654; Teach This Code</b>.
+</div>
+<script>try{ if(new URL(location.href).searchParams.get('code') || sessionStorage.getItem('codeteach-demo-code')) document.getElementById('demo-banner').style.display='block'; }catch(e){}</script>
 
 <!-- ══ NAV ══ -->
 <nav>
@@ -721,7 +725,17 @@ async function cachedClaude(url, opts){
     const saved = localStorage.getItem(key);
     if (saved) return new Response(saved, { status: 200, headers: { 'content-type': 'application/json' } });
   } catch (e) { /* no cache available */ }
-  const res = await fetch(url, opts);
+  let res;
+  const typedKey = document.getElementById('api-key').value.trim();
+  if (demoCode && !typedKey) {
+    res = await fetch(DEMO_PROXY, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: demoCode, request: JSON.parse(opts.body) }),
+    });
+  } else {
+    res = await fetch(url, opts);
+  }
   if (res.ok && key) {
     const text = await res.clone().text();
     try {
@@ -734,7 +748,24 @@ async function cachedClaude(url, opts){
   }
   return res;
 }
-function apiKey(){ return document.getElementById('api-key').value.trim(); }
+// Recruiter demo: opened with ?code=... -> requests run on the portfolio owner's key
+// through a small capped server, so no API key is needed.
+const DEMO_PROXY = 'https://us-central1-texnest-mutshidzi.cloudfunctions.net/codeteachDemo';
+const DEMO_KEY = 'codeteach-demo-code';
+const demoCode = (() => {
+  const url = new URL(location.href);
+  const fromUrl = url.searchParams.get('code');
+  if (fromUrl) {
+    try { sessionStorage.setItem(DEMO_KEY, fromUrl); } catch (e) {}
+    url.searchParams.delete('code');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+  try { return sessionStorage.getItem(DEMO_KEY) || ''; } catch (e) { return fromUrl || ''; }
+})();
+function apiKey(){
+  const typed = document.getElementById('api-key').value.trim();
+  return typed || (demoCode ? 'demo' : '');
+}
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
 /* PAGE NAV */
