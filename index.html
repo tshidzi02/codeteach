@@ -709,7 +709,31 @@ select:focus{border-color:var(--accent);}
    GLOBAL STATE & UTILS
 ═══════════════════════════════════════════════════════ */
 const API = 'https://api.anthropic.com/v1/messages';
-const MODEL = 'claude-sonnet-4-20250514';
+// AI SAVER: the cheapest Claude model (was Sonnet, about 3x the price)
+const MODEL = 'claude-haiku-5-5';
+// AI SAVER: answers are remembered in this browser, so analysing the same code again is free.
+async function cachedClaude(url, opts){
+  let key = null;
+  try {
+    const raw = new TextEncoder().encode(opts.body);
+    const hash = await crypto.subtle.digest('SHA-256', raw);
+    key = 'ct-ai-' + Array.from(new Uint8Array(hash)).map(b=>b.toString(16).padStart(2,'0')).join('');
+    const saved = localStorage.getItem(key);
+    if (saved) return new Response(saved, { status: 200, headers: { 'content-type': 'application/json' } });
+  } catch (e) { /* no cache available */ }
+  const res = await fetch(url, opts);
+  if (res.ok && key) {
+    const text = await res.clone().text();
+    try {
+      const index = JSON.parse(localStorage.getItem('ct-ai-index') || '[]').filter(k => k !== key);
+      index.push(key);
+      while (index.length > 40) localStorage.removeItem(index.shift()); // keep the 40 newest
+      localStorage.setItem(key, text);
+      localStorage.setItem('ct-ai-index', JSON.stringify(index));
+    } catch (e) { /* storage full: skip */ }
+  }
+  return res;
+}
 function apiKey(){ return document.getElementById('api-key').value.trim(); }
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
@@ -992,7 +1016,7 @@ ${code}`;
 
   try {
     setStatus('file','Claude is analysing...',true);
-    const res = await fetch(API,{
+    const res = await cachedClaude(API,{
       method:'POST',
       headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model:MODEL,max_tokens:5000,messages:[{role:'user',content:prompt}]})
@@ -1280,7 +1304,7 @@ Code:
 ${content.slice(0,4000)}`;
 
   try{
-    const res=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    const res=await cachedClaude(API,{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model:MODEL,max_tokens:5000,messages:[{role:'user',content:prompt}]})});
     const data=await res.json(); if(!res.ok) throw new Error(data.error?.message);
     const full=(data.content||[]).map(b=>b.text||'').join('');
@@ -1332,7 +1356,7 @@ Write a comprehensive teaching explanation of the WHOLE project:
 Write naturally, as if talking to a student. 10-15 sentences. No bullet points. No symbol reading. Then add ---TEACH--- and repeat the same content formatted for voice (shorter sentences, cleaner text only).`;
 
   try{
-    const res=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    const res=await cachedClaude(API,{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model:MODEL,max_tokens:3000,messages:[{role:'user',content:prompt}]})});
     const data=await res.json(); if(!res.ok) throw new Error(data.error?.message);
     const full=(data.content||[]).map(b=>b.text||'').join('');
@@ -1476,7 +1500,7 @@ ${b}
 Write naturally in 8-12 sentences as if talking to a student. No bullet points. No symbol reading.`;
 
   try{
-    const res=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    const res=await cachedClaude(API,{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model:MODEL,max_tokens:2000,messages:[{role:'user',content:prompt}]})});
     const data=await res.json(); if(!res.ok) throw new Error(data.error?.message);
     const full=(data.content||[]).map(b=>b.text||'').join('');
@@ -1664,7 +1688,7 @@ If nothing matches, set noResults to true and results to [].
 Return ONLY valid JSON. No markdown fences. No extra text.`;
 
   try {
-    const res = await fetch(API, {
+    const res = await cachedClaude(API, {
       method:'POST',
       headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model:MODEL, max_tokens:3000, messages:[{role:'user',content:prompt}]})
